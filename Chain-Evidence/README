@@ -1,0 +1,240 @@
+# Immutable Evidence Registry
+A decentralized smart contract for the Stacks blockchain that enables tamper-proof registration and verification of cryptographic evidence hashes with timestamped metadata.
+
+## Overview
+The Immutable Evidence Registry provides a permanent, blockchain-based system for registering document hashes, enabling proof of existence and authenticity verification. This is ideal for legal evidence, intellectual property, academic research, digital assets, and any scenario requiring immutable timestamped records.
+
+## Features
+- **Hash Registration**: Store 32-byte cryptographic hashes (SHA-256) with descriptive metadata
+- **Timestamp Verification**: Automatic blockchain height recording for proof of existence
+- **Metadata Support**: Tag evidence with up to 5 custom labels for organization
+- **Verification System**: Contract owner can verify registered evidence authenticity
+- **Batch Operations**: Register up to 10 evidence records in a single transaction
+- **Submitter Tracking**: Track total submissions per address
+- **Registry Controls**: Owner can pause/unpause registration and remove abusive entries
+- **Updatable Descriptions**: Original submitters can modify their evidence descriptions
+
+## Use Cases
+- **Legal Evidence**: Prove document existence at a specific time
+- **Intellectual Property**: Establish prior art for patents and copyrights
+- **Academic Research**: Timestamp research findings and data
+- **Digital Assets**: Register proof of ownership for digital content
+- **Supply Chain**: Track product authenticity and provenance
+- **Medical Records**: Verify document integrity without exposing sensitive data
+
+## Smart Contract Architecture
+
+### Constants
+```clarity
+err-unauthorized-access (err u100)      # Access denied
+err-hash-already-exists (err u101)      # Hash already registered
+err-hash-not-found (err u102)           # Hash doesn't exist
+err-invalid-hash-length (err u103)      # Hash must be 32 bytes
+err-empty-description (err u104)        # Description required
+err-already-verified (err u105)         # Already verified
+
+contract-owner                          # Contract deployer address
+max-description-length u256             # Maximum description characters
+max-tag-count u5                        # Maximum tags per entry
+required-hash-length u32                # SHA-256 hash length
+max-batch-size u10                      # Maximum batch registration size
+```
+
+### Data Structures
+#### Evidence Records
+```clarity
+{
+    original-submitter: principal,      # Address that registered the hash
+    registration-block: uint,           # Block height at registration
+    evidence-description: string-utf8,  # Human-readable description
+    is-verified: bool,                  # Verification status
+    verified-by: optional principal     # Verifier address (if verified)
+}
+```
+
+#### Metadata Tags
+```clarity
+{
+    tag-list: list of up to 5 strings   # Organizational tags
+}
+```
+## Public Functions
+### Registration Functions
+
+#### `register-evidence-hash`
+Register a single evidence hash with description.
+
+```clarity
+(register-evidence-hash (hash-value (buff 32)) (description-text (string-utf8 256)))
+```
+
+**Parameters:**
+- `hash-value`: 32-byte cryptographic hash
+- `description-text`: Evidence description (1-256 characters)
+
+**Returns:** `(ok true)` on success
+**Example:**
+```clarity
+(contract-call? .evidence-registry register-evidence-hash 
+    0x1234...abcd 
+    u"Patent application draft v3.2")
+```
+
+#### `register-with-metadata`
+Register evidence with optional tags.
+
+```clarity
+(register-with-metadata 
+    (hash-value (buff 32)) 
+    (description-text (string-utf8 256))
+    (tag-list (list 5 (string-utf8 32))))
+```
+
+**Parameters:**
+- `hash-value`: 32-byte cryptographic hash
+- `description-text`: Evidence description
+- `tag-list`: Up to 5 tags (each max 32 characters)
+
+**Example:**
+```clarity
+(contract-call? .evidence-registry register-with-metadata
+    0x1234...abcd
+    u"Research paper on blockchain scalability"
+    (list u"research" u"blockchain" u"academic"))
+```
+
+#### `batch-register-evidence`
+Register multiple evidence records in one transaction.
+
+```clarity
+(batch-register-evidence 
+    (evidence-batch (list 10 { hash: (buff 32), desc: (string-utf8 256) })))
+```
+
+**Parameters:**
+- `evidence-batch`: List of up to 10 hash-description pairs
+
+**Example:**
+```clarity
+(contract-call? .evidence-registry batch-register-evidence
+    (list
+        { hash: 0x1234...abcd, desc: u"Document 1" }
+        { hash: 0x5678...efgh, desc: u"Document 2" }
+    ))
+```
+
+### Verification Functions
+#### `verify-evidence-authenticity`
+Mark evidence as verified (owner only).
+
+```clarity
+(verify-evidence-authenticity (hash-value (buff 32)))
+```
+
+**Requires:** Contract owner authorization
+
+#### `modify-evidence-description`
+Update description (original submitter only).
+
+```clarity
+(modify-evidence-description 
+    (hash-value (buff 32))
+    (updated-description (string-utf8 256)))
+```
+
+**Requires:** Must be original submitter
+### Query Functions
+#### `get-evidence-record`
+Retrieve complete evidence record.
+
+```clarity
+(get-evidence-record (hash-value (buff 32)))
+```
+
+**Returns:** Evidence record or none
+
+#### `check-hash-exists`
+Check if hash is registered.
+
+```clarity
+(check-hash-exists (hash-value (buff 32)))
+```
+
+**Returns:** `(ok true)` or `(ok false)`
+
+#### `get-verification-status`
+Get verification status of evidence.
+
+```clarity
+(get-verification-status (hash-value (buff 32)))
+```
+
+**Returns:** `(ok true)` if verified, `(ok false)` if unverified
+
+#### `get-submission-count`
+Get total submissions by an address.
+
+```clarity
+(get-submission-count (submitter-address principal))
+```
+
+**Returns:** Count of submissions
+#### `get-metadata-tags`
+Retrieve tags for evidence.
+
+```clarity
+(get-metadata-tags (hash-value (buff 32)))
+```
+
+**Returns:** Tag list or none
+
+### Administrative Functions
+#### `toggle-registry-state`
+Pause or unpause registry (owner only).
+
+```clarity
+(toggle-registry-state)
+```
+
+**Returns:** New registry state
+
+#### `delete-evidence-record`
+Remove evidence (owner only, for abuse cases).
+
+```clarity
+(delete-evidence-record (hash-value (buff 32)))
+```
+
+## Security Considerations
+### Access Control
+- Only the **contract owner** can verify evidence and manage registry state
+- Only **original submitters** can modify their evidence descriptions
+- Registry can be paused to prevent abuse
+
+### Data Integrity
+- Hash length strictly validated (32 bytes)
+- Duplicate hashes rejected
+- Empty descriptions not allowed
+- All registrations timestamped at blockchain height
+
+### Privacy
+- Only cryptographic hashes stored on-chain
+- Original documents remain off-chain
+- Public can verify hash existence without accessing underlying data
+
+## Error Handling
+| Error Code | Description | Common Cause |
+|------------|-------------|--------------|
+| `err u100` | Unauthorized access | Non-owner attempting admin function |
+| `err u101` | Hash already exists | Attempting to register duplicate hash |
+| `err u102` | Hash not found | Querying non-existent hash |
+| `err u103` | Invalid hash length | Hash not exactly 32 bytes |
+| `err u104` | Empty description | Description string is empty |
+| `err u105` | Already verified | Attempting to verify already-verified evidence |
+
+## Deployment
+
+### Prerequisites
+- Clarity CLI or Stacks development environment
+- STX tokens for deployment fees
+- Configured Stacks wallet
